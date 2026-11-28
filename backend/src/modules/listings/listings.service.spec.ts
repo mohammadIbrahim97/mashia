@@ -11,6 +11,7 @@ import {
   HealthStatus,
 } from '@shared/enums';
 import { CreateListingDto } from './dto/create-listing.dto';
+import { S3Service } from '@shared/s3/s3.service';
 
 describe('ListingsService', () => {
   let service: ListingsService;
@@ -58,6 +59,10 @@ describe('ListingsService', () => {
       providers: [
         ListingsService,
         { provide: getRepositoryToken(Listing), useValue: mockRepository },
+        { provide: S3Service, useValue: { refreshListingMedia: jest.fn(async (listing) => ({
+          ...listing,
+          images: await Promise.all((listing.images ?? []).map(async (value: string) => value.includes('Signature=expired') ? 'https://fresh.example/photo.jpg' : value)),
+        })) } },
       ],
     }).compile();
 
@@ -202,6 +207,18 @@ describe('ListingsService', () => {
   });
 
   describe('findById', () => {
+    it('renews persisted expired media when an active listing is read', async () => {
+      repository.findOne.mockResolvedValue({
+        ...mockListing,
+        images: ['https://mashia-files.s3.me-south-1.amazonaws.com/listings/user/photo.jpg?X-Amz-Signature=expired'],
+        seller: { id: sellerId, fullName: 'Seller' },
+      } as Listing);
+
+      const result = await service.findById('listing-uuid-1');
+
+      expect(result.images).toEqual(['https://fresh.example/photo.jpg']);
+    });
+
     it('returns active listing with sanitized seller relation', async () => {
       repository.findOne.mockResolvedValue({
         ...mockListing,
@@ -403,7 +420,7 @@ describe('ListingsService', () => {
         relations: ['seller'],
         withDeleted: true,
       });
-      expect(result).toBe(listing);
+      expect(result).toEqual(listing);
     });
 
     it('throws NotFoundException when missing', async () => {

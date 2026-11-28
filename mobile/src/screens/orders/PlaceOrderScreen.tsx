@@ -22,15 +22,17 @@ export function PlaceOrderScreen({ navigation, route }: Props) {
 
   const [quantity, setQuantity] = useState('1');
   const [deliveryAddress, setDeliveryAddress] = useState('');
-  const [notes, setNotes] = useState('');
+  const [deliveryCountry, setDeliveryCountry] = useState('');
+  const [deliveryCity, setDeliveryCity] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const qty = parseInt(quantity, 10) || 0;
   const total = qty * pricePerHead;
-  const canSubmit = qty >= 1 && deliveryAddress.trim().length > 0;
+  const canSubmit = Number.isSafeInteger(qty) && qty >= 1 && !!deliveryCountry.trim() && !!deliveryCity.trim() && !!deliveryAddress.trim();
 
   const onPlaceOrder = async () => {
+    if (!canSubmit || busy) return;
     setError(null);
     setBusy(true);
     try {
@@ -38,9 +40,9 @@ export function PlaceOrderScreen({ navigation, route }: Props) {
         listingId,
         quantity: qty,
         unitPrice: pricePerHead,
-        currency,
+        deliveryCountry: deliveryCountry.trim(),
+        deliveryCity: deliveryCity.trim(),
         deliveryAddress: deliveryAddress.trim(),
-        notes: notes.trim() || undefined,
       });
       navigation.navigate('OrderConfirmation', { orderId: order.id });
     } catch (err) {
@@ -87,28 +89,27 @@ export function PlaceOrderScreen({ navigation, route }: Props) {
         </View>
 
         <View style={styles.field}>
+          <Overline>DELIVERY COUNTRY</Overline>
+          <TextInput style={styles.input} value={deliveryCountry} onChangeText={setDeliveryCountry}
+            accessibilityLabel="Delivery country" placeholder="Country" maxLength={100} placeholderTextColor={colors.muted} />
+        </View>
+        <View style={styles.field}>
+          <Overline>DELIVERY CITY</Overline>
+          <TextInput style={styles.input} value={deliveryCity} onChangeText={setDeliveryCity}
+            accessibilityLabel="Delivery city" placeholder="City" maxLength={100} placeholderTextColor={colors.muted} />
+        </View>
+        <View style={styles.field}>
           <Overline>DELIVERY ADDRESS</Overline>
           <TextInput
             style={styles.input}
+            accessibilityLabel="Delivery address"
+            maxLength={500}
             value={deliveryAddress}
             onChangeText={setDeliveryAddress}
             placeholder="Street, city, region"
             placeholderTextColor={colors.muted}
             multiline
             numberOfLines={2}
-          />
-        </View>
-
-        <View style={styles.field}>
-          <Overline>NOTES (OPTIONAL)</Overline>
-          <TextInput
-            style={[styles.input, styles.notesInput]}
-            value={notes}
-            onChangeText={setNotes}
-            placeholder="Any special instructions…"
-            placeholderTextColor={colors.muted}
-            multiline
-            numberOfLines={3}
           />
         </View>
 

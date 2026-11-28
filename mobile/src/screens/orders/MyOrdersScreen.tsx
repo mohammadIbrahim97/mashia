@@ -8,10 +8,11 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AppBar, Chip, ChipKind } from '@components/index';
 import { OrdersStackParamList } from '@navigation/types';
-import { Order } from '@services/orders.service';
+import { OrderListItem } from '@services/orders.service';
 import { useOrders } from '@store/orders.store';
 import { colors, fonts, spacing, type } from '@theme/index';
 
@@ -50,18 +51,20 @@ function formatDate(iso: string): string {
 
 export function MyOrdersScreen({ navigation }: Props) {
   const orders = useOrders((s) => s.orders);
+  const error = useOrders((s) => s.error);
+  const ordersTotal = useOrders((s) => s.ordersTotal);
   const loading = useOrders((s) => s.loading);
   const loadOrders = useOrders((s) => s.loadOrders);
 
-  React.useEffect(() => {
+  useFocusEffect(useCallback(() => {
     loadOrders(true);
-  }, []);
+  }, [loadOrders]));
 
   const onRefresh = useCallback(() => {
     loadOrders(true);
   }, [loadOrders]);
 
-  const renderItem = useCallback(({ item }: { item: Order }) => (
+  const renderItem = useCallback(({ item }: { item: OrderListItem }) => (
     <Pressable
       style={styles.card}
       onPress={() => navigation.navigate('OrderDetail', { orderId: item.id })}
@@ -92,6 +95,9 @@ export function MyOrdersScreen({ navigation }: Props) {
   return (
     <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
       <AppBar title="My Orders" />
+      {error ? <Pressable accessibilityRole="button" onPress={onRefresh} style={styles.empty}>
+        <Text style={styles.emptySub}>{error}</Text><Text style={styles.emptySub}>Tap to retry</Text>
+      </Pressable> : null}
       {loading && orders.length === 0 ? (
         <View style={styles.loader}>
           <ActivityIndicator color={colors.mashia[600]} />
@@ -102,8 +108,12 @@ export function MyOrdersScreen({ navigation }: Props) {
           keyExtractor={(o) => o.id}
           renderItem={renderItem}
           contentContainerStyle={styles.list}
-          ListEmptyComponent={ListEmpty}
+          ListEmptyComponent={error ? null : ListEmpty}
           refreshing={loading}
+          onEndReached={() => {
+            if (!loading && !error && orders.length < ordersTotal) loadOrders();
+          }}
+          onEndReachedThreshold={0.3}
           onRefresh={onRefresh}
           ItemSeparatorComponent={() => <View style={styles.separator} />}
         />

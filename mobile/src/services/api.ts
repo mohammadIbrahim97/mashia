@@ -1,4 +1,4 @@
-import axios, { AxiosError, AxiosInstance } from 'axios';
+import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import * as Keychain from 'react-native-keychain';
 import { config } from '../config';
 
@@ -8,6 +8,12 @@ export type Tokens = {
 };
 
 let cached: Tokens | null = null;
+let sessionVersion = 0;
+let sessionExpired: (() => void) | undefined;
+
+export function onSessionExpired(handler: () => void): void {
+  sessionExpired = handler;
+}
 
 export async function loadTokens(): Promise<Tokens | null> {
   if (cached) return cached;
@@ -25,6 +31,7 @@ export async function loadTokens(): Promise<Tokens | null> {
 }
 
 export async function setTokens(tokens: Tokens | null): Promise<void> {
+  sessionVersion += 1;
   cached = tokens;
   if (tokens === null) {
     await Keychain.resetGenericPassword({ service: config.jwtKeychainService });
@@ -61,6 +68,61 @@ api.interceptors.request.use(async (req) => {
   }
   return req;
 });
+
+type RetryRequest = InternalAxiosRequestConfig & { _retried?: boolean };
+let refreshing: Promise<Tokens> | null = null;
+
+async function expireSession(): Promise<void> {
+  try {
+    await setTokens(null);
+  } finally {
+    sessionExpired?.();
+  }
+}
+
+api.interceptors.response.use(
+  (res) => res,
+  async (err: AxiosError) => {
+    const request = err.config as RetryRequest | undefined;
+    if (err.response?.status !== 401 || !request || request.url?.startsWith('/auth/')) {
+      return Promise.reject(err);
+    }
+    const tokens = await loadTokens();
+    if (!tokens?.refreshToken) {
+      await expireSession();
+      return Promise.reject(err);
+    }
+    if (request._retried) {
+      await expireSession();
+      return Promise.reject(err);
+    }
+    request._retried = true;
+    // A concurrent request may fail after another request already rotated tokens.
+    if (request.headers.Authorization !== `Bearer ${tokens.accessToken}`) {
+      return api(request);
+    }
+    if (!refreshing) {
+      const version = sessionVersion;
+      refreshing = (async () => {
+        const response = await axios.post(`${config.apiBaseUrl}${config.apiPathPrefix}/auth/refresh`,
+          { refreshToken: tokens.refreshToken }, { timeout: 15000 });
+        const next = unwrap<Tokens>(response);
+        if (version !== sessionVersion) throw new Error('Session changed during refresh');
+        await setTokens(next);
+        return next;
+      })().finally(() => { refreshing = null; });
+    }
+    try {
+      await refreshing;
+    } catch (refreshError) {
+      if (isApiError(refreshError) && [401, 403].includes(refreshError.response?.status ?? 0)) {
+        await expireSession();
+      }
+      return Promise.reject(refreshError);
+    }
+    return api(request);
+  },
+);
 
 export function isApiError(err: unknown): err is AxiosError<{ message?: string }> {
   return axios.isAxiosError(err);

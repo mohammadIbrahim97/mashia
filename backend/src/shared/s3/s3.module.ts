@@ -11,6 +11,10 @@ const s3ClientProvider = {
       region: configService.get<string>('s3.region'),
       endpoint: configService.get<string | undefined>('s3.endpoint'),
       forcePathStyle: configService.get<boolean>('s3.forcePathStyle'),
+      // Presigned PUTs do not know the future mobile request body. Only
+      // calculate a checksum when the S3 operation requires one, rather than
+      // signing the CRC32 of an empty body into every upload URL.
+      requestChecksumCalculation: 'WHEN_REQUIRED',
       credentials: {
         accessKeyId: configService.get<string>('s3.accessKeyId') as string,
         secretAccessKey: configService.get<string>('s3.secretAccessKey') as string,

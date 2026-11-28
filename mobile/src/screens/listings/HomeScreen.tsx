@@ -30,6 +30,7 @@ const SORT_OPTIONS: { label: string; value: SortOption }[] = [
 
 export function HomeScreen({ navigation }: Props) {
   const feed = useListings((s) => s.feed);
+  const feedError = useListings((s) => s.feedError);
   const feedLoading = useListings((s) => s.feedLoading);
   const feedParams = useListings((s) => s.feedParams);
   const feedTotal = useListings((s) => s.feedTotal);
@@ -96,7 +97,7 @@ export function HomeScreen({ navigation }: Props) {
   ), [navigation]);
 
   const renderEmpty = () => {
-    if (feedLoading) return null;
+    if (feedLoading || feedError) return null;
     return (
       <View style={styles.empty}>
         <Icon name="search" size={40} color={colors.muted} />
@@ -163,6 +164,9 @@ export function HomeScreen({ navigation }: Props) {
         })}
       </View>
 
+      {feedError ? <Pressable accessibilityRole="button" onPress={onRefresh} style={styles.empty}>
+        <Text style={styles.emptySub}>{feedError}</Text><Text style={styles.emptySub}>Tap to retry</Text>
+      </Pressable> : null}
       {feedLoading && feed.length === 0 ? (
         <View style={styles.loadingCenter}>
           <ActivityIndicator size="large" color={colors.mashia[600]} />

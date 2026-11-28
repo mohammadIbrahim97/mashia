@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { errorMessage } from '../services/api';
 import { Listing, SearchParams, listingsService } from '../services/listings.service';
 
 type ListingsState = {
@@ -6,6 +7,7 @@ type ListingsState = {
   feedTotal: number;
   feedPage: number;
   feedLoading: boolean;
+  feedError: string | null;
   feedParams: SearchParams;
   setFeedParams: (params: SearchParams) => void;
   loadFeed: (reset?: boolean) => Promise<void>;
@@ -18,6 +20,7 @@ type ListingsState = {
   myListingsTotal: number;
   myListingsPage: number;
   myListingsLoading: boolean;
+  myListingsError: string | null;
   loadMyListings: (reset?: boolean) => Promise<void>;
 };
 
@@ -26,6 +29,7 @@ export const useListings = create<ListingsState>((set, get) => ({
   feedTotal: 0,
   feedPage: 1,
   feedLoading: false,
+  feedError: null,
   feedParams: { sort: 'newest', limit: 20 },
 
   setFeedParams: (params) => set({ feedParams: params }),
@@ -34,7 +38,7 @@ export const useListings = create<ListingsState>((set, get) => ({
     const { feedPage, feedParams, feedLoading } = get();
     if (feedLoading) return;
     const page = reset ? 1 : feedPage;
-    set({ feedLoading: true });
+    set({ feedLoading: true, feedError: null });
     try {
       const result = await listingsService.search({ ...feedParams, page });
       set((s) => ({
@@ -43,8 +47,8 @@ export const useListings = create<ListingsState>((set, get) => ({
         feedPage: page + 1,
         feedLoading: false,
       }));
-    } catch {
-      set({ feedLoading: false });
+    } catch (err) {
+      set({ feedLoading: false, feedError: errorMessage(err, 'Could not load listings. Please try again.') });
     }
   },
 
@@ -65,12 +69,13 @@ export const useListings = create<ListingsState>((set, get) => ({
   myListingsTotal: 0,
   myListingsPage: 1,
   myListingsLoading: false,
+  myListingsError: null,
 
   async loadMyListings(reset = false) {
     const { myListingsPage, myListingsLoading } = get();
     if (myListingsLoading) return;
     const page = reset ? 1 : myListingsPage;
-    set({ myListingsLoading: true });
+    set({ myListingsLoading: true, myListingsError: null });
     try {
       const result = await listingsService.myListings(page);
       set((s) => ({
@@ -79,8 +84,8 @@ export const useListings = create<ListingsState>((set, get) => ({
         myListingsPage: page + 1,
         myListingsLoading: false,
       }));
-    } catch {
-      set({ myListingsLoading: false });
+    } catch (err) {
+      set({ myListingsLoading: false, myListingsError: errorMessage(err, 'Could not load listings. Please try again.') });
     }
   },
 }));

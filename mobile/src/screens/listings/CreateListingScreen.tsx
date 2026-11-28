@@ -72,7 +72,7 @@ export function CreateListingScreen({ navigation, route }: Props) {
     const result = await launchImageLibrary({
       mediaType: 'photo',
       selectionLimit: 8,
-      quality: 0.85,
+      quality: 0.8,
     });
     if (result.assets) {
       const picked: LocalImage[] = result.assets.map((a) => ({

@@ -32,6 +32,8 @@ function statusLabel(status: string): string {
 
 export function MyListingsScreen({ navigation }: Props) {
   const myListings = useListings((s) => s.myListings);
+  const myListingsTotal = useListings((s) => s.myListingsTotal);
+  const myListingsError = useListings((s) => s.myListingsError);
   const myListingsLoading = useListings((s) => s.myListingsLoading);
   const loadMyListings = useListings((s) => s.loadMyListings);
 
@@ -121,7 +123,7 @@ export function MyListingsScreen({ navigation }: Props) {
   ), [navigation, onDelete]);
 
   const renderEmpty = () => {
-    if (myListingsLoading) return null;
+    if (myListingsLoading || myListingsError) return null;
     return (
       <View style={styles.empty}>
         <Icon name="package" size={40} color={colors.muted} />
@@ -152,6 +154,9 @@ export function MyListingsScreen({ navigation }: Props) {
         }
       />
 
+      {myListingsError ? <Pressable accessibilityRole="button" onPress={onRefresh} style={styles.empty}>
+        <Text style={styles.emptySub}>{myListingsError}</Text><Text style={styles.emptySub}>Tap to retry</Text>
+      </Pressable> : null}
       {myListingsLoading && myListings.length === 0 ? (
         <View style={styles.center}>
           <ActivityIndicator size="large" color={colors.mashia[600]} />
@@ -162,6 +167,10 @@ export function MyListingsScreen({ navigation }: Props) {
           keyExtractor={(item) => item.id}
           renderItem={renderItem}
           contentContainerStyle={styles.list}
+          onEndReached={() => {
+            if (!myListingsLoading && !myListingsError && myListings.length < myListingsTotal) loadMyListings();
+          }}
+          onEndReachedThreshold={0.3}
           onRefresh={onRefresh}
           refreshing={myListingsLoading && myListings.length === 0}
           ListEmptyComponent={renderEmpty}

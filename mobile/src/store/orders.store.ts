@@ -1,15 +1,18 @@
 import { create } from 'zustand';
-import { Order, OrderDetail, ordersService } from '../services/orders.service';
+import { errorMessage } from '../services/api';
+import { OrderListItem, OrderDetail, ordersService } from '../services/orders.service';
 
 type OrdersState = {
-  orders: Order[];
+  orders: OrderListItem[];
   ordersTotal: number;
   ordersPage: number;
   loading: boolean;
+  error: string | null;
   loadOrders: (reset?: boolean) => Promise<void>;
 
   selected: OrderDetail | null;
   detailLoading: boolean;
+  detailError: string | null;
   loadDetail: (id: string) => Promise<void>;
 
   updateStatus: (id: string, status: string) => Promise<void>;
@@ -20,35 +23,37 @@ export const useOrders = create<OrdersState>((set, get) => ({
   ordersTotal: 0,
   ordersPage: 1,
   loading: false,
+  error: null,
 
   async loadOrders(reset = false) {
     const { ordersPage, loading } = get();
     if (loading) return;
     const page = reset ? 1 : ordersPage;
-    set({ loading: true });
+    set({ loading: true, error: null });
     try {
       const result = await ordersService.list(page);
       set((s) => ({
-        orders: reset ? result.data : [...s.orders, ...result.data],
+        orders: reset ? result.items : [...s.orders, ...result.items],
         ordersTotal: result.total,
         ordersPage: page + 1,
         loading: false,
       }));
-    } catch {
-      set({ loading: false });
+    } catch (err) {
+      set({ loading: false, error: errorMessage(err, 'Could not load orders. Please try again.') });
     }
   },
 
   selected: null,
   detailLoading: false,
+  detailError: null,
 
   async loadDetail(id: string) {
-    set({ detailLoading: true, selected: null });
+    set({ detailLoading: true, detailError: null, selected: null });
     try {
       const detail = await ordersService.getById(id);
       set({ selected: detail, detailLoading: false });
-    } catch {
-      set({ detailLoading: false });
+    } catch (err) {
+      set({ detailLoading: false, detailError: errorMessage(err, 'Could not load order. Please try again.') });
     }
   },
 

@@ -147,6 +147,37 @@ export class S3Service implements OnModuleInit {
     return getSignedUrl(this.client, command, { expiresIn: expiresInSeconds });
   }
 
+  async refreshReadUrl(
+    value: string,
+    prefix: 'listings' | 'certificates' | 'chat_images',
+  ): Promise<string> {
+    let key = value;
+    if (this.isTrustedObjectUrl(value, prefix)) {
+      const parsed = new URL(value);
+      const path = parsed.pathname.replace(/^\//, '');
+      try {
+        key = decodeURIComponent(path.startsWith(`${this.bucket}/`)
+          ? path.slice(this.bucket.length + 1) : path);
+      } catch {
+        return value;
+      }
+    }
+    // Never turn arbitrary external URLs or private KYC paths into signed
+    // reads. Legacy relative keys and expired signed URLs are both supported.
+    if (!key.startsWith(`${prefix}/`) || key.split('/').some((part) => part === '..' || part === '.')) {
+      return value;
+    }
+    return this.getSignedReadUrl(key, 60 * 60);
+  }
+
+  async refreshListingMedia<T extends { images?: string[]; videoUrl?: string | null }>(listing: T): Promise<T> {
+    return {
+      ...listing,
+      ...(listing.images && { images: await Promise.all(listing.images.map((value) => this.refreshReadUrl(value, 'listings'))) }),
+      ...(listing.videoUrl && { videoUrl: await this.refreshReadUrl(listing.videoUrl, 'listings') }),
+    };
+  }
+
   async getSignedUploadUrl(
     key: string,
     contentType: string,
@@ -158,7 +189,12 @@ export class S3Service implements OnModuleInit {
       ContentType: contentType,
       ServerSideEncryption: 'AES256',
     });
-    return getSignedUrl(this.client, command, { expiresIn: expiresInSeconds });
+    return getSignedUrl(this.client, command, {
+      expiresIn: expiresInSeconds,
+      // Bind encryption in the signed query so native upload clients only
+      // need to send their documented Content-Type header.
+      hoistableHeaders: new Set(['x-amz-server-side-encryption']),
+    });
   }
 
   async ensureBucketExists(): Promise<void> {

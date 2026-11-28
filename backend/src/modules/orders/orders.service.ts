@@ -16,6 +16,7 @@ import { OrderDetailResponse } from './dto/order-detail.response';
 import { OrderCreatedEvent } from '@shared/events/order-created.event';
 import { OrderDeliveredEvent } from '@shared/events/order-delivered.event';
 import { ListingStatus, OrderStatus } from '@shared/enums';
+import { S3Service } from '@shared/s3/s3.service';
 
 const DEFAULT_COMMISSION_RATE = 5.0;
 
@@ -27,6 +28,7 @@ export class OrdersService {
     @InjectRepository(Listing)
     private readonly listingsRepository: Repository<Listing>,
     private readonly eventEmitter: EventEmitter2,
+    private readonly s3Service: S3Service,
   ) {}
 
   async create(buyerId: string, dto: CreateOrderDto): Promise<Order> {
@@ -232,7 +234,7 @@ export class OrdersService {
     const [orders, total] = await qb.getManyAndCount();
 
     return {
-      items: orders.map((o) => OrderListItemResponse.fromOrder(o, userId)),
+      items: await Promise.all(orders.map(async (o) => OrderListItemResponse.fromOrder(await this.refreshOrderMedia(o), userId))),
       total,
       page,
       pageSize,
@@ -261,7 +263,7 @@ export class OrdersService {
       throw new NotFoundException('Order not found');
     }
 
-    return OrderDetailResponse.fromOrder(order, userId);
+    return OrderDetailResponse.fromOrder(await this.refreshOrderMedia(order), userId);
   }
 
   // ----- Admin-only views -----
@@ -336,6 +338,12 @@ export class OrdersService {
     if (!order) {
       throw new NotFoundException('Order not found');
     }
-    return order;
+    return this.refreshOrderMedia(order);
+  }
+
+  private async refreshOrderMedia(order: Order): Promise<Order> {
+    return order.listing
+      ? { ...order, listing: await this.s3Service.refreshListingMedia(order.listing) }
+      : order;
   }
 }

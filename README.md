@@ -181,15 +181,16 @@ docker compose up -d   # PostgreSQL 16 on :5432, Redis 7 on :6379
 ### 2. Start Backend
 ```bash
 cd backend
-cp .env.example .env   # fill in values (see below)
-npm install
+cp ../.env.example .env   # root template; keep JWT expiry settings
+npm ci
+npm run migration:run  # apply schema before starting; synchronize is disabled
 npm run start:dev      # http://localhost:3000
 ```
 
 ### 3. Run Admin Dashboard (web)
 ```bash
 cd admin
-npm install
+npm ci
 npm run dev          # http://localhost:3001
 ```
 
@@ -207,7 +208,7 @@ Sign in at `localhost:3001/login` with the email + password you set.
 ### 4. Run Mobile (Android)
 ```bash
 cd mobile
-npm install
+npm ci
 
 # Terminal 1 — Metro bundler
 npm start
@@ -219,18 +220,33 @@ npm run android
 In Metro terminal: press `r` to reload, `d` to open dev menu.
 
 ### Backend `.env` minimum config
+
+The API and migration CLI read the individual `DB_*` and `REDIS_*` variables below; `DATABASE_URL` and `REDIS_URL` are not used. Defaults match the root Docker Compose file. Set these in `backend/.env` (copy `../.env.example` as shown above).
+
 ```
-DATABASE_URL=postgresql://mashia:mashia@localhost:5432/mashia
-REDIS_URL=redis://localhost:6379
+DB_HOST=localhost
+DB_PORT=5432
+DB_USERNAME=sheep_user
+DB_PASSWORD=sheep_pass_dev
+DB_NAME=sheep_marketplace
+REDIS_HOST=localhost
+REDIS_PORT=6379
 JWT_SECRET=dev-secret-change-in-prod
+JWT_EXPIRATION=15m
 JWT_REFRESH_SECRET=dev-refresh-secret
+JWT_REFRESH_EXPIRATION=7d
 AWS_REGION=me-south-1
 AWS_ACCESS_KEY_ID=test
 AWS_SECRET_ACCESS_KEY=test
-S3_BUCKET=mashia-media
+AWS_S3_BUCKET=mashia-files
+AWS_S3_ENDPOINT=http://localhost:4566
+AWS_S3_FORCE_PATH_STYLE=true
+NODE_ENV=development
 ```
 
-For local S3, LocalStack is optional — KYC and listing image uploads will fail gracefully without it.
+Docker Compose includes LocalStack for local S3. KYC and media upload workflows require reachable object storage; they cannot complete while it is unavailable. Use real AWS credentials/bucket settings instead of LocalStack settings for a configured cloud environment.
+
+The current SMS implementation writes development OTPs to the backend console. A real registered SMS provider is required for release. Payment initiation deliberately returns 503 in production until a real escrow integration is configured; the development stub does not confirm money receipt. See [MVP readiness report](docs/mvp/QA_REPORT.md) for verified fixes and remaining release blockers.
 
 ### Seed demo users (for mobile testing)
 ```bash

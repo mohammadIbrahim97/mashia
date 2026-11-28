@@ -317,7 +317,7 @@ export function ChatScreen({ navigation, route }: Props) {
             style={({ pressed }) => [
               styles.sendBtn,
               (!body.trim() || sending) && styles.sendBtnDisabled,
-              pressed && body.trim() && !sending && styles.sendBtnPressed,
+              pressed && !!body.trim() && !sending && styles.sendBtnPressed,
             ]}
             onPress={onSend}
             disabled={!body.trim() || sending}

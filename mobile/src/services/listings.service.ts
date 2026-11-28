@@ -3,9 +3,6 @@ import { api, unwrap } from './api';
 export type ListingSeller = {
   id: string;
   fullName: string;
-  country: string;
-  city: string;
-  kycStatus: string;
 };
 
 export type Listing = {
@@ -68,9 +65,7 @@ export type CreateListingPayload = {
 export const listingsService = {
   async search(params: SearchParams = {}): Promise<ListingsPage> {
     const res = await api.get('/listings', { params });
-    const body = res.data;
-    if (body && typeof body === 'object' && 'data' in body) return body as ListingsPage;
-    return body as ListingsPage;
+    return unwrap<ListingsPage>(res);
   },
 
   async getById(id: string): Promise<Listing> {
@@ -94,8 +89,6 @@ export const listingsService = {
 
   async myListings(page = 1, limit = 20): Promise<ListingsPage> {
     const res = await api.get('/listings/mine', { params: { page, limit } });
-    const body = res.data;
-    if (body && typeof body === 'object' && 'data' in body) return body as ListingsPage;
-    return body as ListingsPage;
+    return unwrap<ListingsPage>(res);
   },
 };
