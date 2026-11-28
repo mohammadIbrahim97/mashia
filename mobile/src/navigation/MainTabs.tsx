@@ -1,4 +1,6 @@
 import React from 'react';
+import { NavigatorScreenParams } from '@react-navigation/native';
+import { ChatStackParamList } from './types';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Icon, IconName } from '@components/Icon';
 import { colors, type } from '@theme/index';
@@ -10,7 +12,7 @@ import { ProfileStack } from './ProfileStack';
 export type MainTabsParamList = {
   HomeTab: undefined;
   OrdersTab: undefined;
-  ChatTab: undefined;
+  ChatTab: NavigatorScreenParams<ChatStackParamList> | undefined;
   ProfileTab: undefined;
 };
 

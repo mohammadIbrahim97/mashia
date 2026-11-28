@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -141,19 +141,24 @@ export function KycUploadScreen({ navigation }: Props) {
   const [businessLicense, setBusinessLicense] = useState<PickedFile | null>(null);
 
   const [busy, setBusy] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const showBizLicense = user?.role === 'seller' || user?.role === 'broker';
-  const canSubmit = !!nationalId && !!selfie && !busy;
+  const canSubmit = !!nationalId && (!showBizLicense || !!selfie) && !busy;
 
-  useEffect(() => {
-    kycService
-      .getStatus()
-      .then(setKycStatus)
-      .catch(() => setKycStatus(null))
-      .finally(() => setLoadingStatus(false));
+  const loadStatus = useCallback(async () => {
+    setLoadingStatus(true);
+    setError(null);
+    try {
+      setKycStatus(await kycService.getStatus());
+    } catch (err) {
+      setError(errorMessage(err, 'Could not load verification status. Please try again.'));
+    } finally {
+      setLoadingStatus(false);
+    }
   }, []);
+
+  useEffect(() => { loadStatus(); }, [loadStatus]);
 
   const pickFor =
     (setter: (f: PickedFile) => void) => async (source: PickSource) => {
@@ -162,15 +167,16 @@ export function KycUploadScreen({ navigation }: Props) {
     };
 
   const onSubmit = async () => {
+    if (!canSubmit) return;
     setError(null);
     setBusy(true);
     try {
-      await kycService.submit({
+      const result = await kycService.submit({
         nationalId: nationalId!,
-        selfie: selfie!,
-        ...(businessLicense ? { businessLicense } : {}),
+        ...(showBizLicense ? { selfie: selfie! } : {}),
+        ...(showBizLicense && businessLicense ? { businessLicense } : {}),
       });
-      setSubmitted(true);
+      setKycStatus(result);
     } catch (err) {
       setError(errorMessage(err, 'Upload failed. Try again.'));
     } finally {
@@ -178,12 +184,15 @@ export function KycUploadScreen({ navigation }: Props) {
     }
   };
 
-  const effectiveStatus = submitted ? 'pending' : kycStatus?.status;
+  const effectiveStatus = kycStatus?.kycStatus;
+  const pendingReview = effectiveStatus === 'pending' && kycStatus?.submitted;
 
   const renderBody = () => {
     if (loadingStatus) {
       return <Text style={styles.info}>Loading status…</Text>;
     }
+
+    if (!kycStatus) return <View><Text style={styles.error}>{error}</Text><Button onPress={loadStatus}>Retry</Button></View>;
 
     if (effectiveStatus === 'verified') {
       return (
@@ -197,7 +206,7 @@ export function KycUploadScreen({ navigation }: Props) {
       );
     }
 
-    if (effectiveStatus === 'pending') {
+    if (pendingReview) {
       return (
         <View style={styles.statusCard}>
           <Icon name="clock" size={32} color={colors.statusPending} />
@@ -231,13 +240,10 @@ export function KycUploadScreen({ navigation }: Props) {
             file={nationalId}
             onPick={pickFor(setNationalId)}
           />
-          <View style={styles.divider} />
-          <UploadRow
-            label="Selfie"
-            required
-            file={selfie}
-            onPick={pickFor(setSelfie)}
-          />
+          {showBizLicense ? <>
+            <View style={styles.divider} />
+            <UploadRow label="Selfie" required file={selfie} onPick={pickFor(setSelfie)} />
+          </> : null}
           {showBizLicense ? (
             <>
               <View style={styles.divider} />
@@ -256,9 +262,9 @@ export function KycUploadScreen({ navigation }: Props) {
   };
 
   const showSubmitButton =
-    !loadingStatus &&
+    !loadingStatus && !!kycStatus &&
     effectiveStatus !== 'verified' &&
-    effectiveStatus !== 'pending';
+    !pendingReview;
 
   return (
     <SafeAreaView style={styles.root} edges={['top', 'bottom']}>

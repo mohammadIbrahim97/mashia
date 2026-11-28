@@ -236,6 +236,19 @@ describe('AuthService', () => {
   });
 
   describe('login', () => {
+    it.each([true, false])('rejects admin OTP login with TOTP enabled=%s', async (totpEnabled) => {
+      usersService.findByPhone.mockResolvedValue({
+        ...mockUser,
+        role: UserRole.ADMIN,
+        totpEnabled,
+      });
+
+      await expect(authService.login('+966501234567', '123456')).rejects.toThrow(
+        UnauthorizedException,
+      );
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
     it('should verify OTP, find existing user, and return tokens', async () => {
       usersService.findByPhone.mockResolvedValue(mockUser);
       jwtService.sign
@@ -308,6 +321,7 @@ describe('AuthService', () => {
         '1',
         'EX',
         expect.any(Number),
+        'NX',
       );
       expect(result.accessToken).toBe('new-access-token');
       expect(result.refreshToken).toBe('new-refresh-token');
@@ -326,6 +340,7 @@ describe('AuthService', () => {
         '1',
         'EX',
         expect.any(Number),
+        'NX',
       );
       expect(jwtService.sign).not.toHaveBeenCalled();
     });
@@ -338,6 +353,27 @@ describe('AuthService', () => {
       await expect(authService.refresh('expired-token')).rejects.toThrow(
         UnauthorizedException,
       );
+    });
+
+    it('rejects a concurrent redemption that loses the atomic refresh claim', async () => {
+      jwtService.verify = jest.fn().mockReturnValue(validPayload);
+      mockRedis.get.mockResolvedValue(null);
+      usersService.findById.mockResolvedValue(mockUser);
+      mockRedis.set.mockResolvedValue(null);
+
+      await expect(authService.refresh('racing-token')).rejects.toThrow('Refresh token already used');
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('rejects expiry reached while processing without sending an invalid Redis TTL', async () => {
+      jwtService.verify = jest.fn().mockReturnValue({
+        ...validPayload, exp: Math.floor(Date.now() / 1000),
+      });
+      mockRedis.get.mockResolvedValue(null);
+      usersService.findById.mockResolvedValue(mockUser);
+
+      await expect(authService.refresh('expiring-token')).rejects.toThrow('Refresh token expired');
+      expect(mockRedis.set).not.toHaveBeenCalled();
     });
 
     it('should throw UnauthorizedException for malformed token', async () => {

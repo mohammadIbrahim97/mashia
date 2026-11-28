@@ -76,6 +76,27 @@ describe('S3Service', () => {
   });
 
   describe('getSignedReadUrl', () => {
+    it('renews an expired trusted URL and supports legacy keys without signing private or third-party paths', async () => {
+      const expired = 'https://mashia-files.s3.me-south-1.amazonaws.com/listings/user1/photo.jpg?X-Amz-Date=20000101T000000Z&X-Amz-Expires=60&X-Amz-Signature=expired';
+      const renewed = await service.refreshReadUrl(expired, 'listings');
+      expect(renewed).toContain('listings/user1/photo.jpg');
+      expect(renewed).not.toContain('X-Amz-Date=20000101T000000Z');
+      expect(renewed).toContain('X-Amz-Expires=3600');
+      expect(await service.refreshReadUrl('listings/user1/photo.jpg', 'listings')).toContain('X-Amz-Signature=');
+
+      const sign = jest.spyOn(service, 'getSignedReadUrl');
+      for (const value of [
+        'https://evil.example/listings/photo.jpg',
+        'https://mashia-files.s3.me-south-1.amazonaws.com/kyc/private/id.jpg',
+        'kyc/private/id.jpg',
+        'listings/../kyc/private/id.jpg',
+        'https://mashia-files.s3.me-south-1.amazonaws.com/listings/%2e%2e%2fkyc/private/id.jpg',
+      ]) {
+        await expect(service.refreshReadUrl(value, 'listings')).resolves.toBe(value);
+      }
+      expect(sign).not.toHaveBeenCalled();
+    });
+
     it('should return a signed URL string containing the key (URL-encoded)', async () => {
       const url = await service.getSignedReadUrl('kyc/user1/nationalId.jpg', 300);
 

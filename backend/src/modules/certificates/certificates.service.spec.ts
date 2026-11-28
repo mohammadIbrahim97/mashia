@@ -13,6 +13,7 @@ import {
   CertificateStatus,
   CertificateType,
   HealthStatus,
+  ListingStatus,
   UserRole,
 } from '@shared/enums';
 import { UploadCertificateDto } from './dto/upload-certificate.dto';
@@ -49,6 +50,7 @@ describe('CertificatesService', () => {
     };
     const s3Mock = {
       isTrustedObjectUrl: jest.fn().mockReturnValue(true),
+      refreshReadUrl: jest.fn(async (value) => value),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -148,13 +150,44 @@ describe('CertificatesService', () => {
   });
 
   describe('findById', () => {
+    it('renews file URLs only after access has been authorized', async () => {
+      const stub = { id: 'cert-1', sellerId, fileUrl: 'https://old.example/expired.png' } as Certificate;
+      certificates.findOne.mockResolvedValue(stub);
+      s3Service.refreshReadUrl.mockResolvedValueOnce('https://renewed.example/certificate.png');
+
+      const result = await service.findById(stub.id, { id: sellerId, role: UserRole.SELLER });
+
+      expect(result.fileUrl).toBe('https://renewed.example/certificate.png');
+      expect(stub.fileUrl).toBe('https://old.example/expired.png');
+    });
+
+    it('allows a buyer to read the current certificate on an active listing', async () => {
+      const cert = { id: 'cert-1', listingId, sellerId } as Certificate;
+      certificates.findOne.mockResolvedValue(cert);
+      listings.findOne.mockResolvedValue({
+        id: listingId, certificateId: cert.id, status: ListingStatus.ACTIVE,
+      } as Listing);
+
+      await expect(service.findById(cert.id, { id: 'buyer', role: UserRole.BUYER })).resolves.toEqual(cert);
+      expect(listings.findOne).toHaveBeenCalledWith({
+        where: { id: listingId, certificateId: cert.id, status: ListingStatus.ACTIVE },
+      });
+    });
+
+    it('keeps a replaced or unpublished listing certificate private', async () => {
+      certificates.findOne.mockResolvedValue({ id: 'cert-old', listingId, sellerId } as Certificate);
+      listings.findOne.mockResolvedValue(null);
+
+      await expect(service.findById('cert-old', { id: 'buyer', role: UserRole.BUYER })).rejects.toThrow(ForbiddenException);
+    });
+
     it('returns certificate when found', async () => {
       const stub = { id: 'cert-1', sellerId } as Certificate;
       certificates.findOne.mockResolvedValue(stub);
 
       const result = await service.findById('cert-1', { id: sellerId, role: UserRole.SELLER });
 
-      expect(result).toBe(stub);
+      expect(result).toEqual(stub);
     });
 
     it('throws NotFoundException when not found', async () => {
@@ -173,6 +206,18 @@ describe('CertificatesService', () => {
   });
 
   describe('verify', () => {
+    it('does not approve an already expired certificate', async () => {
+      certificates.findOne.mockResolvedValue({
+        id: 'cert-expired', listingId, expiryDate: '2000-01-01',
+      } as Certificate);
+
+      await expect(service.verify(adminId, 'cert-expired', {
+        status: CertificateStatus.VERIFIED,
+      })).rejects.toThrow(BadRequestException);
+      expect(certificates.save).not.toHaveBeenCalled();
+      expect(listings.update).not.toHaveBeenCalled();
+    });
+
     it('sets status=verified and listing.healthStatus=certified when linked', async () => {
       const cert = {
         id: 'cert-1',
@@ -189,7 +234,7 @@ describe('CertificatesService', () => {
       expect(result.status).toBe(CertificateStatus.VERIFIED);
       expect(result.verifiedById).toBe(adminId);
       expect(result.verifiedAt).toBeInstanceOf(Date);
-      expect(listings.update).toHaveBeenCalledWith(listingId, {
+      expect(listings.update).toHaveBeenCalledWith({ id: listingId, certificateId: 'cert-1' }, {
         healthStatus: HealthStatus.CERTIFIED,
       });
     });
@@ -210,7 +255,7 @@ describe('CertificatesService', () => {
 
       expect(result.status).toBe(CertificateStatus.REJECTED);
       expect(result.rejectionReason).toBe('illegible scan');
-      expect(listings.update).toHaveBeenCalledWith(listingId, {
+      expect(listings.update).toHaveBeenCalledWith({ id: listingId, certificateId: 'cert-1' }, {
         healthStatus: HealthStatus.UNCHECKED,
       });
     });

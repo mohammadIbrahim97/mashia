@@ -17,6 +17,7 @@ import { UsersService } from '../users/users.service';
 import { RegisterDto } from './dto/register.dto';
 import { User } from '../users/user.entity';
 import { REDIS_CLIENT } from '@shared/redis/redis.constants';
+import { UserRole } from '@shared/enums';
 
 const ADMIN_TICKET_TTL_SECONDS = 5 * 60;
 const ADMIN_TOTP_MAX_ATTEMPTS = 5;
@@ -88,6 +89,9 @@ export class AuthService {
     if (!user) {
       throw new NotFoundException('User not found. Please register first.');
     }
+    if (user.role === UserRole.ADMIN) {
+      throw new UnauthorizedException('Use admin authentication to sign in.');
+    }
 
     this.assertActiveUser(user);
     const tokens = this.generateTokens(user);
@@ -122,7 +126,13 @@ export class AuthService {
     }
 
     const ttl = payload.exp - Math.floor(Date.now() / 1000);
-    await this.redis.set(blacklistKey, '1', 'EX', ttl);
+    if (ttl <= 0) {
+      throw new UnauthorizedException('Refresh token expired');
+    }
+    const claimed = await this.redis.set(blacklistKey, '1', 'EX', ttl, 'NX');
+    if (!claimed) {
+      throw new UnauthorizedException('Refresh token already used');
+    }
 
     this.assertActiveUser(user);
     const tokens = this.generateTokens(user);

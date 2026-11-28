@@ -11,6 +11,7 @@ import { CreateListingDto } from './dto/create-listing.dto';
 import { SearchListingsDto } from './dto/search-listings.dto';
 import { UpdateListingDto } from './dto/update-listing.dto';
 import { Breed, ListingStatus, HealthStatus } from '@shared/enums';
+import { S3Service } from '@shared/s3/s3.service';
 
 export type AdminListingsQuery = {
   status?: ListingStatus | 'all';
@@ -50,6 +51,7 @@ export class ListingsService {
   constructor(
     @InjectRepository(Listing)
     private readonly listingsRepository: Repository<Listing>,
+    private readonly s3Service: S3Service,
   ) {}
 
   async create(sellerId: string, dto: CreateListingDto): Promise<Listing> {
@@ -115,7 +117,7 @@ export class ListingsService {
     qb.skip((page - 1) * limit).take(limit);
 
     const [data, total] = await qb.getManyAndCount();
-    return { data, total, page, limit };
+    return { data: await Promise.all(data.map((listing) => this.s3Service.refreshListingMedia(listing))), total, page, limit };
   }
 
   async findById(id: string): Promise<PublicListingDetail> {
@@ -126,7 +128,7 @@ export class ListingsService {
     if (!listing) throw new NotFoundException('Listing not found');
 
     return {
-      ...listing,
+      ...await this.s3Service.refreshListingMedia(listing),
       seller: {
         id: listing.seller.id,
         fullName: listing.seller.fullName,
@@ -159,7 +161,7 @@ export class ListingsService {
       skip: (page - 1) * limit,
       take: limit,
     });
-    return { data, total, page, limit };
+    return { data: await Promise.all(data.map((listing) => this.s3Service.refreshListingMedia(listing))), total, page, limit };
   }
 
   async remove(id: string, sellerId: string): Promise<{ message: string }> {
@@ -235,7 +237,7 @@ export class ListingsService {
       withDeleted: true,
     });
     if (!listing) throw new NotFoundException('Listing not found');
-    return listing;
+    return this.s3Service.refreshListingMedia(listing);
   }
 
   async setFlag(id: string, flagged: boolean): Promise<Listing> {

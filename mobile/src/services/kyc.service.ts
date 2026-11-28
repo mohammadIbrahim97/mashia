@@ -1,10 +1,11 @@
-import { api } from './api';
+import { api, unwrap } from './api';
 
 export type KycStatusResponse = {
-  status: 'pending' | 'verified' | 'rejected';
+  kycStatus: 'pending' | 'verified' | 'rejected';
+  submitted: boolean;
+  documents: { nationalId: boolean; selfie: boolean; businessLicense: boolean };
   submittedAt: string | null;
-  reviewedAt: string | null;
-  rejectionReason: string | null;
+  rejectionReason?: string | null;
 };
 
 export type KycDocuments = {
@@ -16,9 +17,7 @@ export type KycDocuments = {
 export const kycService = {
   async getStatus(): Promise<KycStatusResponse> {
     const res = await api.get('/kyc/status');
-    const body = res.data;
-    if (body && typeof body === 'object' && 'data' in body) return (body as { data: KycStatusResponse }).data;
-    return body as KycStatusResponse;
+    return unwrap<KycStatusResponse>(res);
   },
 
   async submit(docs: KycDocuments): Promise<KycStatusResponse> {
@@ -47,8 +46,6 @@ export const kycService = {
     const res = await api.post('/kyc/submit', form, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
-    const body = res.data;
-    if (body && typeof body === 'object' && 'data' in body) return (body as { data: KycStatusResponse }).data;
-    return body as KycStatusResponse;
+    return unwrap<KycStatusResponse>(res);
   },
 };

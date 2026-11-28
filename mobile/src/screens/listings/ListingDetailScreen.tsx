@@ -12,6 +12,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CompositeScreenProps } from '@react-navigation/native';
+import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import { MainTabsParamList } from '@navigation/MainTabs';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AppBar, Button, Chip, Icon } from '@components/index';
 import {
@@ -44,12 +46,6 @@ function healthLabel(status: string): string {
   return 'Unchecked';
 }
 
-function kycChipKind(status: string): 'verified' | 'pending' | 'neutral' {
-  if (status === 'verified') return 'verified';
-  if (status === 'pending') return 'pending';
-  return 'neutral';
-}
-
 function ListingSellerCard({ seller }: { seller: ListingSeller }) {
   return (
     <View style={styles.sellerCard}>
@@ -61,18 +57,8 @@ function ListingSellerCard({ seller }: { seller: ListingSeller }) {
         </View>
         <View style={{ flex: 1 }}>
           <Text style={styles.sellerName}>{seller.fullName}</Text>
-          <Text style={styles.sellerLocation}>
-            {seller.city}, {seller.country}
-          </Text>
         </View>
-        {seller.kycStatus === 'verified' ? (
-          <Chip kind="verified">Verified</Chip>
-        ) : (
-          <Chip kind={kycChipKind(seller.kycStatus)}>
-            {seller.kycStatus.charAt(0).toUpperCase() +
-              seller.kycStatus.slice(1)}
-          </Chip>
-        )}
+
       </View>
     </View>
   );
@@ -142,7 +128,7 @@ export function ListingDetailScreen({ navigation, route }: Props) {
         selected.id,
         selected.seller.id,
       );
-      navigation.navigate('ChatTab', {
+      navigation.getParent<BottomTabNavigationProp<MainTabsParamList>>()?.navigate('ChatTab', {
         screen: 'Chat',
         params: { conversationId: convo.id, title: selected.seller.fullName },
       });

@@ -13,7 +13,8 @@ export type Order = {
   commissionAmount: number;
   status: string;
   deliveryAddress: string;
-  notes: string | null;
+  deliveryCountry: string;
+  deliveryCity: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -22,30 +23,30 @@ export type OrderParty = {
   id: string;
   fullName: string;
   phone: string;
-  country: string;
-  city: string;
 };
 
-export type OrderDetail = Order & {
+export type OrderRole = 'buyer' | 'seller' | 'broker';
+
+export type OrderListItem = Pick<Order, 'id' | 'status' | 'quantity' | 'unitPrice' | 'currency' | 'totalPrice' | 'createdAt'> & {
+  myRole: OrderRole;
+  listing: { id: string; title: string; primaryImage: string | null } | null;
+  counterparty: { id: string; fullName: string };
+};
+
+export type OrderDetail = Omit<Order, 'listingId' | 'buyerId' | 'sellerId'> & {
+  myRole: OrderRole;
   listing: { id: string; title: string; breed: string; images: string[] } | null;
   buyer: OrderParty;
   seller: OrderParty;
-  payment: {
-    id: string;
-    method: string;
-    escrowStatus: string;
-    amount: number;
-    currency: string;
-  } | null;
 };
 
 export type CreateOrderPayload = {
   listingId: string;
   quantity: number;
   unitPrice: number;
-  currency: string;
+  deliveryCountry: string;
+  deliveryCity: string;
   deliveryAddress: string;
-  notes?: string;
 };
 
 export const ordersService = {
@@ -54,8 +55,8 @@ export const ordersService = {
     return unwrap<Order>(res);
   },
 
-  async list(page = 1, limit = 20): Promise<{ data: Order[]; total: number; page: number }> {
-    const res = await api.get('/orders', { params: { page, limit } });
+  async list(page = 1, pageSize = 20): Promise<{ items: OrderListItem[]; total: number; page: number; pageSize: number; totalPages: number }> {
+    const res = await api.get('/orders', { params: { page, pageSize } });
     return unwrap(res);
   },
 

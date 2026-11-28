@@ -11,6 +11,7 @@ import { Conversation } from './conversation.entity';
 import { Message } from './message.entity';
 import { CreateConversationDto } from './dto/create-conversation.dto';
 import { ConversationListItemResponse } from './dto/conversation-list-item.response';
+import { S3Service } from '@shared/s3/s3.service';
 
 export interface FindOrCreateResult {
   created: boolean;
@@ -30,6 +31,7 @@ export class MessagingService {
     @InjectRepository(Message)
     private readonly messagesRepository: Repository<Message>,
     private readonly dataSource: DataSource,
+    private readonly s3Service: S3Service,
   ) {}
 
   async assertIsParticipant(
@@ -47,7 +49,7 @@ export class MessagingService {
   ): Promise<Message> {
     await this.assertIsParticipant(conversationId, senderId);
 
-    return this.dataSource.transaction(async (manager) => {
+    const saved = await this.dataSource.transaction(async (manager) => {
       const saved = await manager.save(Message, {
         conversationId,
         senderId,
@@ -59,6 +61,7 @@ export class MessagingService {
       });
       return saved;
     });
+    return this.refreshMessageMedia(saved);
   }
 
   async markMessagesRead(
@@ -172,7 +175,7 @@ export class MessagingService {
       .take(options.limit)
       .getMany();
 
-    return rows.reverse();
+    return Promise.all(rows.reverse().map((message) => this.refreshMessageMedia(message)));
   }
 
   async listConversationsForUser(
@@ -278,7 +281,7 @@ export class MessagingService {
       string,
       { content: string; type: Message['type']; senderId: string; createdAt: Date }
     >();
-    for (const m of rows) {
+    for (const m of await Promise.all(rows.map((message) => this.refreshMessageMedia(message)))) {
       map.set(m.conversationId, {
         content: m.content,
         type: m.type,
@@ -287,6 +290,11 @@ export class MessagingService {
       });
     }
     return map;
+  }
+
+  private async refreshMessageMedia(message: Message): Promise<Message> {
+    if (message.type !== MessageType.IMAGE) return message;
+    return { ...message, content: await this.s3Service.refreshReadUrl(message.content, 'chat_images') };
   }
 
   private async fetchUnreadCounts(

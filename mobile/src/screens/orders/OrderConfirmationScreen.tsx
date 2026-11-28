@@ -9,6 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Button, Icon } from '@components/index';
 import { HomeStackParamList } from '@navigation/types';
+import { errorMessage } from '@services/api';
 import { ordersService, OrderDetail } from '@services/orders.service';
 import { colors, fonts, spacing, type } from '@theme/index';
 
@@ -18,11 +19,13 @@ export function OrderConfirmationScreen({ navigation, route }: Props) {
   const { orderId } = route.params;
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     ordersService
       .getById(orderId)
       .then(setOrder)
+      .catch((err) => setError(errorMessage(err, 'Could not load the order summary. View Orders to retry.')))
       .finally(() => setLoading(false));
   }, [orderId]);
 
@@ -48,6 +51,7 @@ export function OrderConfirmationScreen({ navigation, route }: Props) {
           Your order has been submitted. The seller will review it shortly.
         </Text>
 
+        {error ? <Text style={styles.sub}>{error}</Text> : null}
         {order ? (
           <View style={styles.summaryBox}>
             <SummaryRow
@@ -64,7 +68,7 @@ export function OrderConfirmationScreen({ navigation, route }: Props) {
       </View>
 
       <View style={styles.footer}>
-        {order ? (
+        {order?.status === 'accepted' ? (
           <Button
             kind="primary"
             full

@@ -10,6 +10,7 @@ import { MessageType } from '@shared/enums';
 import { Conversation } from './conversation.entity';
 import { Message } from './message.entity';
 import { MessagingService } from './messaging.service';
+import { S3Service } from '@shared/s3/s3.service';
 
 // Deterministic UUID-shaped fixtures for unit tests; not real persisted IDs.
 const conversationId = '11111111-1111-4111-8111-111111111111';
@@ -87,6 +88,7 @@ describe('MessagingService', () => {
   let msgRepo: jest.Mocked<Pick<Repository<Message>, 'createQueryBuilder'>>;
   let txManager: { save: jest.Mock; update: jest.Mock };
   let dataSource: { transaction: jest.Mock };
+  let s3Service: jest.Mocked<S3Service>;
 
   beforeEach(async () => {
     convRepo = {
@@ -111,9 +113,11 @@ describe('MessagingService', () => {
         { provide: getRepositoryToken(Conversation), useValue: convRepo },
         { provide: getRepositoryToken(Message), useValue: msgRepo },
         { provide: DataSource, useValue: dataSource },
+        { provide: S3Service, useValue: { refreshReadUrl: jest.fn(async (value) => value) } },
       ],
     }).compile();
     service = moduleRef.get(MessagingService);
+    s3Service = moduleRef.get(S3Service);
   });
 
   describe('assertIsParticipant', () => {
@@ -357,6 +361,21 @@ describe('MessagingService', () => {
   });
 
   describe('listMessages', () => {
+    it('renews image messages while leaving text and persisted content intact', async () => {
+      convRepo.findOne.mockResolvedValue({ id: conversationId, participantIds: [participantA, participantB] } as Conversation);
+      const image = { id: 'image', content: 'chat_images/user/photo.png', type: MessageType.IMAGE } as Message;
+      const text = { id: 'text', content: 'Hello', type: MessageType.TEXT } as Message;
+      msgRepo.createQueryBuilder.mockReturnValue(buildMsgQb([image, text]) as never);
+      s3Service.refreshReadUrl.mockResolvedValueOnce('https://renewed.example/photo.png');
+
+      const result = await service.listMessages(conversationId, participantA, { limit: 50 });
+
+      expect(result.find((message) => message.id === image.id)?.content).toBe('https://renewed.example/photo.png');
+      expect(result.find((message) => message.id === text.id)?.content).toBe('Hello');
+      expect(image.content).toBe('chat_images/user/photo.png');
+      expect(s3Service.refreshReadUrl).toHaveBeenCalledTimes(1);
+    });
+
     const setup = (rows: Message[]) => {
       convRepo.findOne.mockResolvedValue({
         id: conversationId,

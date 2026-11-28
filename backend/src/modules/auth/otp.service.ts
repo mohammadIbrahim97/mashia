@@ -9,6 +9,14 @@ import { REDIS_CLIENT } from '@shared/redis/redis.constants';
 import { SMS_SERVICE, SmsService } from '@shared/sms/sms.interface';
 import { TooManyRequestsException } from '@shared/exceptions/too-many-requests.exception';
 
+const CONSUME_OTP_SCRIPT = `
+  if redis.call("GET", KEYS[1]) == ARGV[1] then
+    redis.call("DEL", KEYS[1], KEYS[2])
+    return 1
+  end
+  return 0
+`;
+
 @Injectable()
 export class OtpService {
   private static readonly OTP_TTL = 300; // 5 minutes
@@ -47,6 +55,10 @@ export class OtpService {
   }
 
   async verify(phone: string, code: string): Promise<boolean> {
+    return this.validate(phone, code, true);
+  }
+
+  private async validate(phone: string, code: string, consume: boolean): Promise<boolean> {
     const codeKey = `otp:code:${phone}`;
     const storedCode = await this.redis.get(codeKey);
 
@@ -81,13 +93,14 @@ export class OtpService {
       throw new BadRequestException('Invalid OTP.');
     }
 
-    const verifyAttemptsKey = `otp:verify:attempts:${phone}:${storedCode}`;
-    const currentCode = await this.redis.get(codeKey);
-
-    if (currentCode === storedCode) {
-      await this.redis.del(codeKey, verifyAttemptsKey);
-    } else {
-      await this.redis.del(verifyAttemptsKey);
+    if (consume) {
+      const verifyAttemptsKey = `otp:verify:attempts:${phone}:${storedCode}`;
+      const consumed = await this.redis.eval(
+        CONSUME_OTP_SCRIPT, 2, codeKey, verifyAttemptsKey, storedCode,
+      );
+      if (consumed !== 1) {
+        throw new BadRequestException('OTP expired or not found.');
+      }
     }
 
     return true;
@@ -99,16 +112,6 @@ export class OtpService {
    * spending the OTP on the actual `/auth/login` or `/auth/register` call.
    */
   async peek(phone: string, code: string): Promise<boolean> {
-    const storedCode = await this.redis.get(`otp:code:${phone}`);
-
-    if (!storedCode) {
-      throw new BadRequestException('OTP expired or not found.');
-    }
-
-    if (storedCode !== code) {
-      throw new BadRequestException('Invalid OTP.');
-    }
-
-    return true;
+    return this.validate(phone, code, false);
   }
 }

@@ -19,6 +19,7 @@ import {
 import { CreateOrderDto } from './dto/create-order.dto';
 import { OrderCreatedEvent } from '@shared/events/order-created.event';
 import { OrderDeliveredEvent } from '@shared/events/order-delivered.event';
+import { S3Service } from '@shared/s3/s3.service';
 
 describe('OrdersService', () => {
   let service: OrdersService;
@@ -34,6 +35,7 @@ describe('OrdersService', () => {
     getManyAndCount: jest.Mock;
   };
   let eventEmitter: jest.Mocked<EventEmitter2>;
+  let s3Service: jest.Mocked<S3Service>;
 
   const buyerId = '11111111-1111-1111-1111-111111111111';
   const sellerId = '22222222-2222-2222-2222-222222222222';
@@ -86,6 +88,7 @@ describe('OrdersService', () => {
         { provide: getRepositoryToken(Order), useValue: mockOrderRepo },
         { provide: getRepositoryToken(Listing), useValue: mockListingRepo },
         { provide: EventEmitter2, useValue: mockEventEmitter },
+        { provide: S3Service, useValue: { refreshListingMedia: jest.fn(async (listing) => listing) } },
       ],
     }).compile();
 
@@ -93,6 +96,7 @@ describe('OrdersService', () => {
     orderRepo = module.get(getRepositoryToken(Order));
     listingRepo = module.get(getRepositoryToken(Listing));
     eventEmitter = module.get(EventEmitter2);
+    s3Service = module.get(S3Service);
   });
 
   describe('create', () => {
@@ -474,6 +478,16 @@ describe('OrdersService', () => {
       expect(result.total).toBe(1);
     });
 
+    it('renews joined listing media before mapping the order thumbnail', async () => {
+      mockQb.getManyAndCount.mockResolvedValue([[baseOrder], 1]);
+      s3Service.refreshListingMedia.mockResolvedValueOnce({ ...mockListing, images: ['https://renewed.example/photo.jpg'] });
+
+      const result = await service.findMyOrders(buyerId, {});
+
+      expect(result.items[0].listing?.primaryImage).toBe('https://renewed.example/photo.jpg');
+      expect(baseOrder.listing.images).toEqual(mockListing.images);
+    });
+
     it('returns orders with seller myRole when user is seller', async () => {
       mockQb.getManyAndCount.mockResolvedValue([[baseOrder], 1]);
 
@@ -648,6 +662,16 @@ describe('OrdersService', () => {
       expect(result.deliveryAddress).toBe('123 Market St');
       expect(result.buyer.phone).toBe('+966500000001');
       expect(result.seller.phone).toBe('+966500000002');
+    });
+
+    it('renews joined listing media before mapping order detail', async () => {
+      orderRepo.findOne.mockResolvedValue(baseOrder as unknown as Order);
+      s3Service.refreshListingMedia.mockResolvedValueOnce({ ...mockListing, images: ['https://renewed.example/detail.jpg'] });
+
+      const result = await service.findOne(orderId, buyerId);
+
+      expect(result.listing?.images).toEqual(['https://renewed.example/detail.jpg']);
+      expect(baseOrder.listing.images).toEqual(mockListing.images);
     });
 
     it('returns detail response with myRole=seller when caller is seller', async () => {
